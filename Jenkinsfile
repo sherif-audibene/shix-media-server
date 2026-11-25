@@ -61,6 +61,12 @@ pipeline {
           else
             sudo /usr/sbin/service shix-media-server restart
           fi
+
+          # Install the Monit check (skipped if monit isn't installed).
+          if command -v monit >/dev/null; then
+            sudo cp deploy/monit.conf /etc/monit/conf.d/shix-media-server.conf
+            sudo monit -t && sudo monit reload
+          fi
         '''
       }
     }
