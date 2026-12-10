@@ -44,7 +44,9 @@
     "delete": "Löschen",
     "deleteTitle": "Dieses Video endgültig löschen?",
     "deleteBody": "\"{name}\" wird dauerhaft von der Festplatte gelöscht. Dies kann nicht rückgängig gemacht werden.",
-    "cancel": "Abbrechen"
+    "cancel": "Abbrechen",
+    "fullscreenOverlay": "Vollbild mit Zurück/Weiter",
+    "fullscreenNative": "Natives iPhone-Vollbild"
   },
   "Users": {
     "title": "Benutzer",
