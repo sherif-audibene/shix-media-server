@@ -34,6 +34,19 @@ export const PlayerSurface = styled("div")(({ theme }) => ({
   "&:fullscreen video": {
     maxHeight: "100%",
   },
+  // iPhone pseudo-fullscreen (no element fullscreen API there).
+  "&[data-fullscreen='true']": {
+    position: "fixed",
+    inset: 0,
+    zIndex: theme.zIndex.modal,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 0,
+  },
+  "&[data-fullscreen='true'] video": {
+    maxHeight: "100%",
+  },
   // The built-in button fullscreens the <video>, defeating the above; the
   // overlay carries our own.
   "& video::-webkit-media-controls-fullscreen-button": {

@@ -7,6 +7,8 @@ import Typography from "@mui/material/Typography";
 import Button from "@mui/material/Button";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import Switch from "@mui/material/Switch";
+import Radio from "@mui/material/Radio";
+import RadioGroup from "@mui/material/RadioGroup";
 import IconButton from "@mui/material/IconButton";
 import Dialog from "@mui/material/Dialog";
 import DialogTitle from "@mui/material/DialogTitle";
@@ -42,20 +44,29 @@ import {
 
 /** localStorage key for the cinema-mode preference. */
 const CINEMA_KEY = "shix:cinema";
+/** localStorage key for the iPhone fullscreen style: "overlay" | "native". */
+const IOS_FULLSCREEN_KEY = "shix:iosFullscreen";
 
-/** iOS Safari has no Element.requestFullscreen; it flags the video instead. */
+/** iOS Safari's native player flags the video instead of the document. */
 type MaybeIosVideo = HTMLVideoElement & {
   webkitDisplayingFullscreen?: boolean;
   webkitEnterFullscreen?: () => void;
 };
 
-/** True while a video is showing fullscreen, including iOS's native player. */
+/**
+ * True while a video is showing fullscreen: real fullscreen, iOS's native
+ * player, or our CSS pseudo-fullscreen (iPhone has no element fullscreen).
+ */
 function isFullscreen(video: HTMLVideoElement | null): boolean {
   return Boolean(
     document.fullscreenElement ||
-    (video as MaybeIosVideo | null)?.webkitDisplayingFullscreen,
+    (video as MaybeIosVideo | null)?.webkitDisplayingFullscreen ||
+    video?.closest("[data-fullscreen='true']"),
   );
 }
+
+/** How long seeking must be quiet before a finished video moves on. */
+const END_SETTLE_MS = 800;
 
 export interface WatchViewProps {
   current: WatchItem;
@@ -105,6 +116,12 @@ export function WatchView({ current, items, list }: WatchViewProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  // iPhone: CSS fullscreen, since the native player hides our overlay.
+  const [pseudoFullscreen, setPseudoFullscreen] = useState(false);
+  const endTimer = useRef<number | undefined>(undefined);
+  // Only devices without element fullscreen (iPhone) get to pick a style.
+  const [noElementFullscreen, setNoElementFullscreen] = useState(false);
+  const [iosStyle, setIosStyle] = useState<"overlay" | "native">("overlay");
 
   // What the player shows: normally the server-rendered video, but cinema
   // mode swaps it in place (no route change) to keep fullscreen alive.
@@ -128,7 +145,12 @@ export function WatchView({ current, items, list }: WatchViewProps) {
   }, []);
 
   // localStorage exists only on the client, so read the flag after mount.
-  useEffect(() => setCinema(localStorage.getItem(CINEMA_KEY) === "1"), []);
+  useEffect(() => {
+    setCinema(localStorage.getItem(CINEMA_KEY) === "1");
+    setNoElementFullscreen(!document.documentElement.requestFullscreen);
+    if (localStorage.getItem(IOS_FULLSCREEN_KEY) === "native")
+      setIosStyle("native");
+  }, []);
 
   // A real navigation (rail click, direct link, back button) always wins.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -139,6 +161,8 @@ export function WatchView({ current, items, list }: WatchViewProps) {
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
+    window.clearTimeout(endTimer.current);
+    endTimer.current = undefined;
     el.load();
     void el.play().catch(() => {});
   }, [playingKey]);
@@ -194,8 +218,31 @@ export function WatchView({ current, items, list }: WatchViewProps) {
     },
   });
 
+  /**
+   * Seeking to the end (scrubbing, held seek key) fires `ended` while the
+   * user is still seeking; switching then carries the seek into the next
+   * video, which starts mid-way and may end and skip again. So only move on
+   * once seeking has been quiet for a moment and the video is still at its end.
+   */
+  const scheduleAdvance = () => {
+    window.clearTimeout(endTimer.current);
+    endTimer.current = window.setTimeout(() => {
+      const el = videoRef.current;
+      if (el?.seeking) return scheduleAdvance(); // seek still landing
+      endTimer.current = undefined;
+      if (el?.ended) go(next, true);
+    }, END_SETTLE_MS);
+  };
+  useEffect(() => () => window.clearTimeout(endTimer.current), []);
+
   /** Fullscreen the container, so the overlay can sit above the picture. */
   const toggleFullscreen = useCallback(() => {
+    if (pseudoFullscreen) {
+      setPseudoFullscreen(false);
+      if (playingKey !== currentKey)
+        router.replace(watchHref(folderId, playingVideo.id, list));
+      return;
+    }
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => {});
       return;
@@ -205,9 +252,22 @@ export function WatchView({ current, items, list }: WatchViewProps) {
       void surface.requestFullscreen().catch(() => {});
       return;
     }
-    // iOS: only the video itself can go fullscreen, so no overlay there.
-    (videoRef.current as MaybeIosVideo | null)?.webkitEnterFullscreen?.();
-  }, []);
+    // iPhone: no element fullscreen. Either Apple's native player (no room
+    // for our overlay) or fill the viewport with CSS, as the user picked.
+    if (iosStyle === "native")
+      (videoRef.current as MaybeIosVideo | null)?.webkitEnterFullscreen?.();
+    else setPseudoFullscreen(true);
+  }, [
+    iosStyle,
+    pseudoFullscreen,
+    playingKey,
+    currentKey,
+    folderId,
+    playingVideo.id,
+    list,
+    router,
+  ]);
+  const anyFullscreen = fullscreen || pseudoFullscreen;
 
   // In-place swaps leave the URL pointing at the video we started from; put
   // it back in sync as soon as the user leaves fullscreen.
@@ -229,14 +289,18 @@ export function WatchView({ current, items, list }: WatchViewProps) {
   return (
     <Layout>
       <Stack spacing={2}>
-        <PlayerSurface ref={surfaceRef}>
+        <PlayerSurface ref={surfaceRef} data-fullscreen={pseudoFullscreen}>
           <video
             ref={videoRef}
             controls
             autoPlay
             playsInline
             preload="metadata"
-            onEnded={() => go(next, true)}
+            onEnded={scheduleAdvance}
+            onSeeking={() => {
+              // still seeking near the end: push the pending advance back
+              if (endTimer.current !== undefined) scheduleAdvance();
+            }}
           >
             <source
               src={videoStreamUrl(folderId, playingVideo.id)}
@@ -264,11 +328,13 @@ export function WatchView({ current, items, list }: WatchViewProps) {
             </IconButton>
             <IconButton
               className="fullscreen"
-              aria-label={fullscreen ? t("exitFullscreen") : t("fullscreen")}
-              title={fullscreen ? t("exitFullscreen") : t("fullscreen")}
+              aria-label={
+                anyFullscreen ? t("exitFullscreen") : t("fullscreen")
+              }
+              title={anyFullscreen ? t("exitFullscreen") : t("fullscreen")}
               onClick={toggleFullscreen}
             >
-              {fullscreen ? <FullscreenExitIcon /> : <FullscreenIcon />}
+              {anyFullscreen ? <FullscreenExitIcon /> : <FullscreenIcon />}
             </IconButton>
           </Overlay>
         </PlayerSurface>
@@ -309,6 +375,29 @@ export function WatchView({ current, items, list }: WatchViewProps) {
             {t("next")}
           </Button>
         </Stack>
+        {noElementFullscreen && (
+          <RadioGroup
+            row
+            value={iosStyle}
+            onChange={(e) => {
+              const value = e.target.value as "overlay" | "native";
+              setIosStyle(value);
+              localStorage.setItem(IOS_FULLSCREEN_KEY, value);
+            }}
+            sx={{ justifyContent: "center" }}
+          >
+            <FormControlLabel
+              value="overlay"
+              control={<Radio size="small" />}
+              label={t("fullscreenOverlay")}
+            />
+            <FormControlLabel
+              value="native"
+              control={<Radio size="small" />}
+              label={t("fullscreenNative")}
+            />
+          </RadioGroup>
+        )}
         <Stack direction="row" spacing={1} alignItems="flex-start">
           <div style={{ flexGrow: 1, minWidth: 0 }}>
             <Typography variant="h5" fontWeight={700}>

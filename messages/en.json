@@ -44,7 +44,9 @@
     "delete": "Delete",
     "deleteTitle": "Delete this video forever?",
     "deleteBody": "\"{name}\" will be permanently removed from disk. This cannot be undone.",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "fullscreenOverlay": "Fullscreen with prev/next",
+    "fullscreenNative": "Native iPhone fullscreen"
   },
   "Users": {
     "title": "Users",
