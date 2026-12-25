@@ -82,13 +82,15 @@ NEXT_PUBLIC_APP_URL=$APP_URL
 EOF
   [ "$GEN" = 1 ] && echo "    >>> Generated app password: $APP_PASS"
 
-  echo "    Granting '$SVC_USER' read access to video folders…"
+  echo "    Granting '$SVC_USER' read/write access to video folders…"
   IFS=';' read -ra ENTRIES <<< "$VIDEO_FOLDERS"
   for e in "${ENTRIES[@]}"; do
     p="${e#*|}"; p="$(echo "$p" | xargs)"
     if [ -d "$p" ]; then
-      setfacl -R -m u:"$SVC_USER":rX "$p" 2>/dev/null && echo "      +r $p" \
-        || echo "      (couldn't setfacl $p — ensure $SVC_USER can read it)"
+      # rwX + default ACL: deleting a video needs write on its directory,
+      # and files a downloader adds later must inherit the access.
+      setfacl -R -m u:"$SVC_USER":rwX -m d:u:"$SVC_USER":rwX "$p" 2>/dev/null && echo "      +rw $p" \
+        || echo "      (couldn't setfacl $p — ensure $SVC_USER can read+write it)"
     else
       echo "      (path not found yet: $p)"
     fi

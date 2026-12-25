@@ -90,6 +90,20 @@ export function decodeVideoId(id: string): string {
 }
 
 /**
+ * Resolve a folder-relative path to an absolute path, guaranteeing the result
+ * stays inside the folder root. Returns null on traversal attempts.
+ */
+export function resolveInsideFolder(
+  folder: VideoFolderConfig,
+  relPath: string,
+): string | null {
+  const absPath = path.resolve(folder.path, relPath);
+  const root = folder.path + path.sep;
+  if (absPath !== folder.path && !absPath.startsWith(root)) return null;
+  return absPath;
+}
+
+/**
  * Resolve a folder-relative video id to an absolute path, guaranteeing the
  * result stays inside the folder root and has a supported extension.
  * Returns null on traversal attempts or unsupported files.
@@ -105,14 +119,45 @@ export function resolveVideoPath(
     return null;
   }
 
-  const absPath = path.resolve(folder.path, relPath);
-  const root = folder.path + path.sep;
-  if (absPath !== folder.path && !absPath.startsWith(root)) return null;
+  const absPath = resolveInsideFolder(folder, relPath);
+  if (!absPath) return null;
 
   const mimeType = VIDEO_MIME[path.extname(absPath).toLowerCase()];
   if (!mimeType) return null;
 
   return { absPath, mimeType };
+}
+
+/** An immediate sub-directory of a configured folder (path is root-relative). */
+export interface Subdirectory {
+  name: string;
+  path: string;
+}
+
+/**
+ * Immediate sub-directories of a folder-relative directory, sorted by name.
+ * Hidden directories are skipped. Returns null if the directory is invalid,
+ * missing, or unreadable.
+ */
+export async function listSubdirectories(
+  folder: VideoFolderConfig,
+  subPath: string,
+): Promise<Subdirectory[] | null> {
+  const absPath = resolveInsideFolder(folder, subPath);
+  if (!absPath) return null;
+  let entries: Dirent[];
+  try {
+    entries = await fs.readdir(absPath, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  return entries
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+    .map((entry) => ({
+      name: entry.name,
+      path: subPath === "" ? entry.name : `${subPath}/${entry.name}`,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** Resolve a single video's metadata by id (independent of pagination). */

@@ -46,3 +46,14 @@ export async function setFavorite(
   await writeFavorites(favorite ? [...rest, ref] : rest);
   return favorite;
 }
+
+/** Re-point a favourite after its video moved; no-op if it wasn't one. */
+export async function moveFavorite(
+  from: FavoriteRef,
+  to: FavoriteRef,
+): Promise<void> {
+  const list = await readFavorites();
+  if (!list.some((f) => same(f, from))) return;
+  const rest = list.filter((f) => !same(f, from) && !same(f, to));
+  await writeFavorites([...rest, to]);
+}

@@ -44,6 +44,13 @@
     "delete": "Löschen",
     "deleteTitle": "Dieses Video endgültig löschen?",
     "deleteBody": "\"{name}\" wird dauerhaft von der Festplatte gelöscht. Dies kann nicht rückgängig gemacht werden.",
+    "move": "Verschieben",
+    "moveTitle": "Video verschieben",
+    "moveBody": "Wähle einen Zielordner für \"{name}\".",
+    "moveFolder": "Zielordner",
+    "moveEmpty": "Keine Unterordner",
+    "moveSameFolder": "Das Video ist bereits in diesem Ordner",
+    "moveHere": "Hierher verschieben",
     "cancel": "Abbrechen",
     "fullscreenOverlay": "Vollbild mit Zurück/Weiter",
     "fullscreenNative": "Natives iPhone-Vollbild"

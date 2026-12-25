@@ -72,8 +72,9 @@ sudo chmod 600 /opt/shix-media-server/.env.local
 
 Generate a strong secret: `openssl rand -hex 32`.
 
-Make sure the `jenkins` user can read your media folders, e.g.
-`sudo setfacl -R -m u:jenkins:rX /srv/media` (or chmod/group as you prefer).
+Make sure the `jenkins` user can read **and write** your media folders
+(write is needed for the delete button; the `d:` entry covers files added later), e.g.
+`sudo setfacl -R -m u:jenkins:rwX -m d:u:jenkins:rwX /srv/media` (or chmod/group as you prefer).
 
 ### systemd service
 
