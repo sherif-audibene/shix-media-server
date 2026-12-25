@@ -5,7 +5,7 @@ After=network.target
 [Service]
 Type=simple
 # Change to a dedicated user if you prefer; this user must be able to READ
-# the VIDEO_FOLDERS paths and WRITE the deploy dir.
+# and WRITE the VIDEO_FOLDERS paths (write = delete button) and WRITE the deploy dir.
 User=jenkins
 Group=jenkins
 WorkingDirectory=/opt/shix-media-server

@@ -39,6 +39,15 @@ export const videoFolderNodeSchema = z.object({
 });
 export type VideoFolderNode = z.infer<typeof videoFolderNodeSchema>;
 
+/** An immediate sub-directory inside a configured folder. */
+export const videoDirectorySchema = z.object({
+  /** Last path segment (display name). */
+  name: z.string().min(1),
+  /** Directory path relative to the folder root ("" = the root itself). */
+  path: z.string(),
+});
+export type VideoDirectory = z.infer<typeof videoDirectorySchema>;
+
 /** Identifies one video: its configured folder + its folder-relative id. */
 export const videoRefSchema = z.object({
   folderId: z.string().min(1),

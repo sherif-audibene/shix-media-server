@@ -18,6 +18,7 @@ import DialogActions from "@mui/material/DialogActions";
 import StarIcon from "@mui/icons-material/Star";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
 import DeleteForeverIcon from "@mui/icons-material/DeleteForever";
+import DriveFileMoveOutlinedIcon from "@mui/icons-material/DriveFileMoveOutlined";
 import MovieIcon from "@mui/icons-material/Movie";
 import SkipPreviousIcon from "@mui/icons-material/SkipPrevious";
 import SkipNextIcon from "@mui/icons-material/SkipNext";
@@ -41,6 +42,7 @@ import {
   PlayerSurface,
   UpNextItem,
 } from "@/components/WatchView/WatchView.styled";
+import { MoveVideoDialog } from "@/components/MoveVideoDialog/MoveVideoDialog";
 
 /** localStorage key for the cinema-mode preference. */
 const CINEMA_KEY = "shix:cinema";
@@ -199,6 +201,7 @@ export function WatchView({ current, items, list }: WatchViewProps) {
   });
 
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmMove, setConfirmMove] = useState(false);
   const remove = api.folder.delete.useMutation({
     onSuccess: () => {
       setConfirmDelete(false);
@@ -425,6 +428,14 @@ export function WatchView({ current, items, list }: WatchViewProps) {
             {favorite.data ? <StarIcon /> : <StarBorderIcon />}
           </IconButton>
           <IconButton
+            color="primary"
+            aria-label={t("move")}
+            title={t("move")}
+            onClick={() => setConfirmMove(true)}
+          >
+            <DriveFileMoveOutlinedIcon />
+          </IconButton>
+          <IconButton
             color="error"
             aria-label={t("delete")}
             title={t("delete")}
@@ -434,6 +445,20 @@ export function WatchView({ current, items, list }: WatchViewProps) {
           </IconButton>
         </Stack>
       </Stack>
+
+      {confirmMove && (
+        <MoveVideoDialog
+          folderId={folderId}
+          video={playingVideo}
+          onClose={() => setConfirmMove(false)}
+          onMoved={(moved) => {
+            setConfirmMove(false);
+            // The old path is gone: follow the file to its new home.
+            router.replace(watchHref(moved.folderId, moved.videoId, list));
+            router.refresh();
+          }}
+        />
+      )}
 
       <Dialog
         open={confirmDelete}

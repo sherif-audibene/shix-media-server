@@ -1,25 +1,31 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { promises as fs } from "node:fs";
+import { constants, promises as fs } from "node:fs";
+import path from "node:path";
 import { router, publicProcedure, protectedProcedure } from "@/server/trpc";
 import {
+  encodeVideoId,
   getFolder,
   getFolders,
   getVideoFile,
   invalidateVideoScan,
   listFolderTree,
+  listSubdirectories,
   listVideos,
+  resolveInsideFolder,
   resolveVideoPath,
   videoSubPath,
 } from "@/server/config/folders";
 import {
   isFavorite,
+  moveFavorite,
   readFavorites,
   setFavorite,
 } from "@/server/data/favorites";
 import {
   listVideosInputSchema,
   listVideosOutputSchema,
+  videoDirectorySchema,
   videoFileSchema,
   videoFolderNodeSchema,
   videoFolderSchema,
@@ -136,5 +142,108 @@ export const folderRouter = router({
       await fs.unlink(resolved.absPath);
       invalidateVideoScan(input.folderId);
       await setFavorite(input, false);
+    }),
+
+  /** Immediate sub-directories of a folder-relative path (for the move picker). */
+  browse: publicProcedure
+    .input(
+      z.object({
+        folderId: z.string().min(1),
+        path: z.string().max(1024).default(""),
+      }),
+    )
+    .output(z.array(videoDirectorySchema))
+    .query(async ({ input }) => {
+      const folder = getFolder(input.folderId);
+      if (!folder) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Unknown folder" });
+      }
+      const dirs = await listSubdirectories(folder, input.path);
+      if (!dirs) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Unknown directory",
+        });
+      }
+      return dirs;
+    }),
+
+  /**
+   * Move a video to another directory inside the configured folders (same
+   * folder or another one). Never overwrites an existing file.
+   */
+  move: protectedProcedure
+    .input(
+      videoRefSchema.extend({
+        destFolderId: z.string().min(1),
+        /** Destination directory relative to the destination root ("" = root). */
+        destDir: z.string().max(1024).default(""),
+      }),
+    )
+    .output(videoRefSchema)
+    .mutation(async ({ input }) => {
+      const sourceFolder = getFolder(input.folderId);
+      const source =
+        sourceFolder && resolveVideoPath(sourceFolder, input.videoId);
+      if (!source) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Unknown video" });
+      }
+
+      const destFolder = getFolder(input.destFolderId);
+      const destDirAbs =
+        destFolder && resolveInsideFolder(destFolder, input.destDir);
+      if (!destFolder || !destDirAbs) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Unknown destination folder",
+        });
+      }
+      const isDir = await fs.stat(destDirAbs).then(
+        (stat) => stat.isDirectory(),
+        () => false,
+      );
+      if (!isDir) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Unknown destination folder",
+        });
+      }
+
+      const targetAbs = path.join(destDirAbs, path.basename(source.absPath));
+      if (targetAbs === source.absPath) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "The video is already in that folder",
+        });
+      }
+      const exists = await fs.access(targetAbs).then(
+        () => true,
+        () => false,
+      );
+      if (exists) {
+        throw new TRPCError({
+          code: "CONFLICT",
+          message: "A file with that name already exists there",
+        });
+      }
+
+      try {
+        await fs.rename(source.absPath, targetAbs);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "EXDEV") throw err;
+        // Cross-device move: copy, then remove the original.
+        await fs.copyFile(source.absPath, targetAbs, constants.COPYFILE_EXCL);
+        await fs.unlink(source.absPath);
+      }
+
+      invalidateVideoScan(sourceFolder.id);
+      invalidateVideoScan(destFolder.id);
+
+      const moved = {
+        folderId: destFolder.id,
+        videoId: encodeVideoId(path.relative(destFolder.path, targetAbs)),
+      };
+      await moveFavorite(input, moved);
+      return moved;
     }),
 });
